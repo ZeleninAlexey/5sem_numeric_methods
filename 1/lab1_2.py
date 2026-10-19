@@ -1,20 +1,12 @@
-"""Метод прогонки, п. 1.1.2 сборника задач."""
-from math import isfinite
-from numerics import residual
-
-
-def get_example():
-    # Пример 10: a[0] = c[-1] = 0, остальные нули также допустимы.
-    return ([0, 6, -3, -9, -5], [-7, 12, 5, 21, -6],
-            [-6, 0, 0, 8, 0], [-75, 126, 13, -40, -24])
+from numerics import validate_vector, load_data
 
 
 def sweep(a, b, c, d):
     n = len(b)
-    if not n or any(len(v) != n for v in (a, c, d)):
-        raise ValueError("Четыре вектора должны иметь одинаковую положительную длину.")
-    if any(not isfinite(x) for v in (a, b, c, d) for x in v):
-        raise ValueError("Нужны конечные числа.")
+    if not n:
+        raise ValueError("Главная диагональ должна быть непустой.")
+    for v in (a, b, c, d):
+        validate_vector(v, n)
     if a[0] != 0 or c[-1] != 0:
         raise ValueError("Требуется a[0] = c[-1] = 0.")
     p, q = [0.0] * n, [0.0] * n
@@ -30,25 +22,32 @@ def sweep(a, b, c, d):
     return x, p, q
 
 
-def dense(a, b, c):
-    n = len(b)
-    return [[b[i] if j == i else a[i] if j == i - 1 else c[i] if j == i + 1 else 0
-             for j in range(n)] for i in range(n)]
+def sweep_residual(a, b, c, x, d):
+    error = 0.0
+    for i in range(len(b)):
+        value = b[i] * x[i] - d[i]
+        if i > 0:
+            value += a[i] * x[i - 1]
+        if i + 1 < len(b):
+            value += c[i] * x[i + 1]
+        error = max(error, abs(value))
+    return error
 
 
-def main(example=False, eps=1e-6):
-    if example:
-        a, b, c, d = get_example()
-    else:
-        n = int(input("Размерность N: "))
-        if n < 1:
-            raise ValueError("Размерность должна быть положительной.")
-        from lab1_1 import read_numbers
-        a = [0.0] + (read_numbers("Поддиагональ (N-1 чисел): ", n - 1) if n > 1 else [])
-        b = read_numbers("Главная диагональ: ", n)
-        c = (read_numbers("Наддиагональ (N-1 чисел): ", n - 1) if n > 1 else []) + [0.0]
-        d = read_numbers("Правая часть: ", n)
+def main(data=None):
+    data = load_data(2) if data is None else data
+    a = [0.0] + data["lower"]
+    b = data["diagonal"]
+    c = data["upper"] + [0.0]
+    d = data["b"]
     x, p, q = sweep(a, b, c, d)
-    print("P =", p, "\nQ =", q, "\nx =", x)
-    print("Невязка:", residual(dense(a, b, c), x, d))
+    print("Поддиагональ:", data["lower"])
+    print("Главная диагональ:", b)
+    print("Наддиагональ:", data["upper"])
+    print("Правая часть:", d)
+    print(" i                P_i                Q_i")
+    for i in range(len(b)):
+        print(f"{i + 1:2d} {p[i]:18.12g} {q[i]:18.12g}")
+    print("Решение системы:", x)
+    print(f"Невязка по трём диагоналям: {sweep_residual(a, b, c, x, d):.3e}")
     return 0

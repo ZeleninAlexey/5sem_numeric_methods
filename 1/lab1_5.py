@@ -1,11 +1,6 @@
-"""QR-разложение отражениями Хаусхолдера и QR-итерации со сдвигом."""
 import cmath
 from math import sqrt
-from numerics import validate_matrix, validate_eps, identity, multiply, input_matrix, print_matrix
-
-
-def get_example():
-    return [[-1, 4, -4], [2, -5, 0], [-8, -2, 0]]
+from numerics import validate_matrix, validate_eps, identity, multiply, print_matrix, matrix_error, load_data
 
 
 def reflector(x):
@@ -20,49 +15,43 @@ def reflector(x):
 
 
 def qr_decomposition(a):
-    # Комплексная арифметика позволяет использовать комплексные сдвиги.
-    n = len(a)
-    if not n or any(len(row) != n for row in a):
-        raise ValueError("Нужна непустая квадратная матрица.")
-    if any(not (cmath.isfinite(v)) for row in a for v in row):
-        raise ValueError("Нужны конечные элементы.")
-    r = [[complex(v) for v in row] for row in a]
-    q = [[complex(v) for v in row] for row in identity(n)]
+    n = validate_matrix(a)
+    r = [[float(v) for v in row] for row in a]
+    q = identity(n)
     for k in range(n):
         v = reflector([r[i][k] for i in range(k, n)])
         if v is None:
             continue
-        # R <- H R, Q <- Q H, H = E - 2vv*, H*H = E.
         for j in range(k, n):
-            dot = sum(v[t].conjugate() * r[k+t][j] for t in range(len(v)))
+            dot = sum(v[t] * r[k+t][j] for t in range(len(v)))
             for t in range(len(v)):
                 r[k+t][j] -= 2 * v[t] * dot
         for i in range(n):
             dot = sum(q[i][k+t] * v[t] for t in range(len(v)))
             for t in range(len(v)):
-                q[i][k+t] -= 2 * dot * v[t].conjugate()
+                q[i][k+t] -= 2 * dot * v[t]
         for i in range(k+1, n):
-            r[i][k] = 0j
+            r[i][k] = 0.0
     return q, r
 
 
 def hessenberg(a):
-    h = [[complex(v) for v in row] for row in a]
+    h = [[float(v) for v in row] for row in a]
     n = len(h)
     for k in range(n-2):
         v = reflector([h[i][k] for i in range(k+1, n)])
         if v is None:
             continue
         for j in range(n):
-            dot = sum(v[t].conjugate() * h[k+1+t][j] for t in range(len(v)))
+            dot = sum(v[t] * h[k+1+t][j] for t in range(len(v)))
             for t in range(len(v)):
                 h[k+1+t][j] -= 2 * v[t] * dot
         for i in range(n):
             dot = sum(h[i][k+1+t] * v[t] for t in range(len(v)))
             for t in range(len(v)):
-                h[i][k+1+t] -= 2 * dot * v[t].conjugate()
+                h[i][k+1+t] -= 2 * dot * v[t]
         for i in range(k+2, n):
-            h[i][k] = 0j
+            h[i][k] = 0.0
     return h
 
 
@@ -78,29 +67,37 @@ def qr_eigenvalues(a, eps=1e-6, max_iterations=10000):
             values.append(h[-1][-1])
             h = [row[:-1] for row in h[:-1]]
             continue
+        aa, bb, cc, dd = h[-2][-2], h[-2][-1], h[-1][-2], h[-1][-1]
+        discriminant = (aa - dd)**2 + 4 * bb * cc
+        if n == 2 or abs(h[-2][-3]) <= eps * max(1.0, abs(h[-3][-3]) + abs(aa)):
+            delta = cmath.sqrt(discriminant)
+            values.extend([(aa + dd + delta) / 2, (aa + dd - delta) / 2])
+            h = [row[:-2] for row in h[:-2]]
+            continue
         if len(history) >= max_iterations:
             raise ValueError("QR-алгоритм не сошёлся за заданное число итераций.")
-        aa, bb, cc, dd = h[-2][-2], h[-2][-1], h[-1][-2], h[-1][-1]
-        delta = cmath.sqrt((aa-dd)**2 + 4*bb*cc)
-        roots = [(aa+dd+delta)/2, (aa+dd-delta)/2]
-        shift = min(roots, key=lambda z: abs(z-dd))
-        shifted = [[h[i][j] - (shift if i == j else 0) for j in range(n)] for i in range(n)]
-        q, r = qr_decomposition(shifted)
+        q, r = qr_decomposition(h)
         h = multiply(r, q)
         for i in range(n):
-            h[i][i] += shift
             for j in range(i-1):
-                h[i][j] = 0j
+                h[i][j] = 0.0
         history.append((n, abs(h[-1][-2])))
-    values.append(h[0][0])
+    if h:
+        values.append(h[0][0])
     return values, history
 
 
-def main(example=False, eps=1e-6):
-    a = get_example() if example else input_matrix()
+def main(data=None):
+    data = load_data(5) if data is None else data
+    a, eps = data["a"], data["eps"]
+    print(f"Заданная точность eps = {eps:g}")
+    print_matrix("Исходная матрица A:", a)
     q, r = qr_decomposition(a)
     print_matrix("Q:", q)
     print_matrix("R:", r)
+    qr = multiply(q, r)
+    print_matrix("Q * R:", qr)
+    print(f"Проверка Q * R = A, max|QR - A|: {matrix_error(qr, a):.3e}")
     values, history = qr_eigenvalues(a, eps)
     print("Собственные значения:")
     for value in values:

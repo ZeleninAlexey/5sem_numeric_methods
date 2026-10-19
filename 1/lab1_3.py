@@ -1,23 +1,16 @@
-"""Простые итерации и метод Зейделя, п. 1.1.4 сборника."""
 from math import isfinite
-from numerics import validate_matrix, validate_eps, norm, residual, input_system
-
-
-def get_example():
-    return ([[28, 9, -3, -7], [-5, 21, -5, -3],
-             [-8, 1, -16, 5], [0, -2, 5, 8]], [-159, 63, -45, 24])
+from numerics import validate_matrix, validate_vector, validate_eps, norm, residual, load_data
+from lab1_1 import solve_system
 
 
 def iterate(a, b, eps=1e-6, seidel=False, max_iterations=100000):
     n = validate_matrix(a)
     validate_eps(eps)
-    if len(b) != n or any(not isfinite(v) for v in b):
-        raise ValueError("Некорректный вектор правой части.")
+    validate_vector(b, n)
     if any(a[i][i] == 0 for i in range(n)):
         raise ValueError("На диагонали есть нуль: переставьте уравнения.")
     alpha = [[-a[i][j] / a[i][i] if i != j else 0.0 for j in range(n)] for i in range(n)]
     beta = [b[i] / a[i][i] for i in range(n)]
-    # Для Зейделя строится матрица перехода T=(E-B)^(-1)C прямой подстановкой.
     transition = [row[:] for row in alpha]
     if seidel:
         transition = [[0.0] * n for _ in range(n)]
@@ -44,13 +37,27 @@ def iterate(a, b, eps=1e-6, seidel=False, max_iterations=100000):
     raise ValueError("Превышено максимальное число итераций.")
 
 
-def main(example=False, eps=1e-6):
-    a, b = get_example() if example else input_system()
+def main(data=None):
+    data = load_data(3) if data is None else data
+    a, b, eps = data["a"], data["b"], data["eps"]
+    reference = solve_system(a, b)
+    print(f"Заданная точность eps = {eps:g}")
+    print("Эталонное решение через LU:", reference)
+    print(f"Невязка эталона: {residual(a, reference, b):.3e}")
+    counts = []
     for seidel, label in [(False, "Простые итерации"), (True, "Зейдель")]:
         x, history, q = iterate(a, b, eps, seidel)
+        counts.append(len(history))
         print(label, "x =", x, "итераций:", len(history), "||T|| =", q)
         print("Оценка погрешности:", history[-1][1], "невязка:", history[-1][2])
-    print("Зависимость числа итераций от точности:")
-    for accuracy in (1e-2, 1e-4, 1e-6, 1e-8):
+        print("Отклонение от эталона:", norm([x[i] - reference[i] for i in range(len(x))]))
+    if counts[0] == counts[1]:
+        print("Сравнение: число итераций одинаково.")
+    elif counts[0] > counts[1]:
+        print(f"Сравнение: Зейдель требует на {counts[0] - counts[1]} итераций меньше.")
+    else:
+        print(f"Сравнение: простые итерации требуют на {counts[1] - counts[0]} итераций меньше.")
+    print("Точность | Простые итерации | Зейдель")
+    for accuracy in data.get("accuracies", [eps]):
         print(accuracy, *[len(iterate(a, b, accuracy, method)[1]) for method in (False, True)])
     return 0
